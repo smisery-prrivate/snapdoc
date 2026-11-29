@@ -15,6 +15,9 @@ let camSess = 0, lastShot = null, shotsPending = 0;
 // falls back to it when a later shot fails). autoFails: failed captures in a row with Auto on; after
 // two the sheet is left to the shutter button. pickerOpen: the photo picker is in front of the app.
 let storedThumb = '', autoFails = 0, autoStuck = false, pickerOpen = false;
+// sharpHist: the sharpness of the last live pictures (the automatic shutter fires only once the focus has
+// settled); lastShotSource: where the last stored shot came from ('photo' = the still camera, 'frame' = the live view)
+let sharpHist = [], lastShotSource = '';
 
 function updateCamUI() {
   $('modeSingle').classList.toggle('on', !settings.batch); $('modeBatch').classList.toggle('on', settings.batch);
@@ -45,7 +48,7 @@ async function startStream() {
   stream = null; track = null; imageCapture = null;
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { camError('This browser has no camera access. You can import photos instead.'); return; }
   let s;
-  try { s = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1440 } }, audio: false }); }
+  try { s = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 2560 }, height: { ideal: 1920 } }, audio: false }); }      // as large as the camera gives the live view: it may become the stored page
   catch (e) {
     if (my !== camGen) return;
     camError(e && e.name === 'NotAllowedError' ? 'The camera permission was denied. Allow it in the site settings, or import photos instead.' : 'The camera could not be started. You can import photos instead.'); return;
@@ -59,6 +62,7 @@ async function startStream() {
   try { await v.play(); } catch (e) {}
   if (my !== camGen) { drop(); if (stream === s) { stream = null; track = null; imageCapture = null; } return; }
   let caps = {}; try { caps = track.getCapabilities ? track.getCapabilities() : {}; } catch (e) {}
+  if (Array.isArray(caps.focusMode) && caps.focusMode.includes('continuous')) { try { await track.applyConstraints({ advanced: [{ focusMode: 'continuous' }] }); } catch (e) {} }      // the focus follows the page instead of waiting for the shutter
   $('torchBtn').hidden = !caps.torch; $('torchBtn').style.opacity = .6; torchOn = false;
   keepAwake(); startLive();
 }
@@ -127,24 +131,36 @@ async function detectOnce(v) {
     try {
       const kx = bmp.width / vw, ky = bmp.height / vh, id = ++detSeq;
       const res = await new Promise((ok, no) => { detPending.set(id, { res: ok, rej: no }); w.postMessage({ id, cmd: 'detect', bitmap: bmp, size: 240, prior: liveQuad ? liveQuad.map(p => [p[0] * kx, p[1] * ky]) : null }, [bmp]); });
-      return res.det ? { quad: res.det.quad.map(p => [p[0] / kx, p[1] / ky]), borders: res.det.borders } : null;
+      return { det: res.det ? { quad: res.det.quad.map(p => [p[0] / kx, p[1] / ky]), borders: res.det.borders } : null, sharp: res.sharp || 0 };
     } catch (e) {                                      // the worker itself failed: give it up, and answer everything that still waits for it
       if (detWorker === w) { detWorker = null; try { w.terminate(); } catch (e2) {} for (const p of detPending.values()) p.rej(new Error('worker stopped')); detPending.clear(); }
     }
   }
-  try { return IMG.detectQuad(v, { size: 240, prior: liveQuad || undefined }); } catch (e) { return null; }
+  let det = null, sharp = 0;
+  try { det = IMG.detectQuad(v, { size: 240, prior: liveQuad || undefined }); } catch (e) { det = null; }
+  try { sharp = IMG.sharpness(v, 240); } catch (e) { sharp = 0; }
+  return { det, sharp };
+}
+// The focus has settled when the live picture is about as sharp as the sharpest picture of the last
+// one and a half seconds (a hunting focus or a moving hand show as a dip).
+function focusSettled(sharp, now) {
+  sharpHist.push({ t: now, s: sharp }); sharpHist = sharpHist.filter(e => now - e.t < 1500);
+  if (sharpHist.length < 3) return false;
+  const max = Math.max(...sharpHist.map(e => e.s));
+  return max <= 0 || sharp >= 0.8 * max;
 }
 async function detectTick() {
   if (!liveOn) return;
   const t0 = performance.now(), v = $('video');
   if (v.videoWidth && current() === 'cam' && !document.hidden && !shooting && !locked && !passive) {
-    const gen = camGen, det = await detectOnce(v);
+    const gen = camGen, res = await detectOnce(v);
     if (!liveOn || gen !== camGen) return;
-    if (!shooting) onDetection(det, v, performance.now());
+    if (!shooting) onDetection(res, v, performance.now());
   }
   if (liveOn) liveTimer = setTimeout(detectTick, Math.max(30, 120 - (performance.now() - t0)));
 }
-function onDetection(det, v, now) {
+function onDetection(res, v, now) {
+  const det = res ? res.det : null, sharpNow = res ? res.sharp : 0, inFocus = focusSettled(sharpNow, now);
   const vw = v.videoWidth, vh = v.videoHeight, diag = Math.hypot(vw, vh);
   const quad = det && det.borders < 2 ? det.quad : null;
   liveQuad = quad; if (quad) { targetQuad = quad; lastSeenAt = now; }
@@ -166,7 +182,8 @@ function onDetection(det, v, now) {
       if (!anchorQuad || quadDist(full, anchorQuad) > 0.03 * diag) { anchorQuad = full; stableSince = now; }      // moved: the clock starts again
       readyFrac = Math.min(1, (now - stableSince) / 900);
       hint = 'Hold still';
-      if (readyFrac >= 1) { anchorQuad = null; lastQuad = full; setHint(hint); shoot(); return; }
+      if (readyFrac >= 1 && !inFocus) { readyFrac = 0.95; hint = 'Hold still · focusing'; }      // the page holds still but the focus does not yet: wait a moment longer
+      else if (readyFrac >= 1) { anchorQuad = null; lastQuad = full; setHint(hint); shoot(); return; }
     }
     lastQuad = full;
   }
@@ -203,16 +220,26 @@ function drawOverlay(quad, vw, vh, ready, alpha) {
 // The picture of the shutter moment is kept before anything is waited for. It is the photo where
 // the browser has no still camera, and it stands in when the still camera fails, takes too long,
 // or the camera is closed while the photo is under way. A video without a picture gives no photo.
+// The shutter takes several pictures: the live view at the moment of the tap and twice more within a
+// quarter second, and the still camera's photo where the browser offers one. The still camera
+// re-exposes and re-focuses, which in dim light takes long and blurs; the live view is exposed for
+// motion. The sharpest picture wins; the photo, having more pixels, wins unless it is clearly the
+// blurrier one. A video without a picture gives no photo.
 async function takePhotoBlob() {
-  const v = $('video'), cap = imageCapture; let still = null;
-  if (v.videoWidth && v.videoHeight) { try { still = IMG.makeCanvas(v.videoWidth, v.videoHeight); still.getContext('2d').drawImage(v, 0, 0); } catch (e) { still = null; } }
-  if (cap) {                                          // full sensor resolution where the browser offers it
-    try {
-      const photo = await Promise.race([cap.takePhoto(), new Promise((ok, no) => setTimeout(() => no(new Error('the photo took too long')), 6000))]);
-      if (photo && photo.size) return photo;
-    } catch (e) {}
+  const v = $('video'), cap = imageCapture, frames = [];
+  const grab = () => { if (!(v.videoWidth && v.videoHeight)) return null; try { const c = IMG.makeCanvas(v.videoWidth, v.videoHeight); c.getContext('2d').drawImage(v, 0, 0); return c; } catch (e) { return null; } };
+  const f0 = grab(); if (f0) frames.push(f0);
+  const photoP = cap ? Promise.race([cap.takePhoto(), new Promise((ok, no) => setTimeout(() => no(new Error('the photo took too long')), 6000))]).catch(() => null) : Promise.resolve(null);
+  for (let i = 0; i < 2; i++) { await new Promise(r => setTimeout(r, 110)); if (track && track.readyState === 'live') { const f = grab(); if (f) frames.push(f); } }
+  const score = c => { try { return IMG.sharpness(c, 480); } catch (e) { return 0; } };
+  let best = null, bestS = -1; for (const f of frames) { const s = score(f); if (s > bestS) { bestS = s; best = f; } }
+  const photo = await photoP;
+  if (photo && photo.size) {
+    let ps = -1; try { const bmp = await createImageBitmap(photo); ps = score(bmp); if (bmp.close) bmp.close(); } catch (e) {}
+    if (!best || ps >= 0.75 * bestS) { lastShotSource = 'photo'; return photo; }
   }
-  return still ? IMG.toBlob(still, 'image/jpeg', 0.92) : null;
+  lastShotSource = 'frame';
+  return best ? IMG.toBlob(best, 'image/jpeg', 0.92) : null;
 }
 // small picture for the Done button, taken from the live view and already cut to the outline
 function quickThumb(v, quad) {

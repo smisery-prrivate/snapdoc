@@ -33,6 +33,17 @@
     const cx = (quad[0][0] + quad[1][0] + quad[2][0] + quad[3][0]) / 4, cy = (quad[0][1] + quad[1][1] + quad[2][1] + quad[3][1]) / 4;
     return quad.map(p => [p[0] + (cx - p[0]) * frac, p[1] + (cy - p[1]) * frac]);
   };
+  // How sharp a picture is: the variance of a Laplacian over a small grey copy (motion blur and a
+  // hunting focus both flatten it). Comparable only between pictures reduced to the same size.
+  IMG.sharpness = function (src, size) {
+    const c = IMG.drawCapped(src, size || 480), cx = ctx2d(c), w = c.width, h = c.height;
+    if (w < 3 || h < 3) return 0;
+    const d = cx.getImageData(0, 0, w, h).data, g = new Float32Array(w * h);
+    for (let i = 0, j = 0; i < g.length; i++, j += 4) g[i] = 0.299 * d[j] + 0.587 * d[j + 1] + 0.114 * d[j + 2];
+    let sum = 0, sq = 0, n = 0;
+    for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) { const i = y * w + x, l = 4 * g[i] - g[i - 1] - g[i + 1] - g[i - w] - g[i + w]; sum += l; sq += l * l; n++; }
+    const m = sum / n; return Math.max(0, sq / n - m * m);
+  };
   IMG.toBlob = function (c, type, q) {
     if (c.convertToBlob) return c.convertToBlob({ type: type || 'image/jpeg', quality: q });
     return new Promise((res, rej) => c.toBlob(b => b ? res(b) : rej(new Error('toBlob failed')), type || 'image/jpeg', q));
@@ -1357,10 +1368,11 @@
     },
     // live outline: one small video frame in, one outline out (runs in its own worker)
     async detect(m) {
-      let det = null;
+      let det = null, sharp = 0;
       try { det = IMG.detectQuad(m.bitmap, { size: m.size || 240, prior: m.prior || undefined }); } catch (e) { det = null; }
+      try { sharp = IMG.sharpness(m.bitmap, 240); } catch (e) { sharp = 0; }      // how sharp the live picture is right now (the automatic shutter waits for the focus)
       if (m.bitmap && m.bitmap.close) m.bitmap.close();
-      return { det: det ? { quad: det.quad, borders: det.borders, score: det.score } : null };
+      return { det: det ? { quad: det.quad, borders: det.borders, score: det.score } : null, sharp };
     },
     async rotate(m) {
       const bmp = await createImageBitmap(m.blob);

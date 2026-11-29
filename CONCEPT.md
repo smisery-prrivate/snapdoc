@@ -411,6 +411,11 @@ and do not fork copies.
 - v12: the document view, the camera, the lock screen and the start-up: fixes for the remaining
   findings of review round 2 (see `REVIEW.md`); database version 2; the stored crop starts from
   the outline the camera showed; a message never catches a tap meant for what lies under it.
+- v18: sharp shots. The shutter takes the live view three times within a quarter second and the
+  still camera's photo, measures the sharpness of each and keeps the sharpest (the photo wins unless
+  it is clearly blurrier, since it has more pixels); the automatic shutter waits until the focus has
+  settled ("Hold still · focusing"); the live view is requested as large as the camera gives it,
+  and the focus is set to follow the page continuously.
 - v17: the lock is set up at the first start, before the first scan; new installs lock as soon as
   the app leaves the screen; a browser that can only guard the screen says so at once and offers the
   password or PIN that ties the key.

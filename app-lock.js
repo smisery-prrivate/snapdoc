@@ -199,12 +199,24 @@ function renderSheet() {
     '<h2>Scanning</h2>' +
     (LOOKS ? '<div class="rowopt"><span>Default look</span><select id="setFilter"><option value="color">Color</option><option value="gray">Gray</option><option value="bw">Black &amp; white</option><option value="photo">Photo (no filter)</option></select></div>' : '') +
     '<div class="rowopt"><span>PDF page size</span><select id="setPage"><option value="A4">A4</option><option value="Letter">Letter</option><option value="fit">Fit the scan</option></select></div>' +
-    '<h2>App</h2><div id="installBox"></div>' +
+    '<h2>App</h2><div id="installBox"></div><div class="hint" id="storeLine"></div>' +
     '<div class="hint">Scans are encrypted on this device and encrypted again before they are uploaded. No cookies, no trackers, no third-party scripts.</div>' +
     '<div class="version">Snapdoc · ' + VERSION + '</div>';
-  renderSyncBox(); renderFolderBox(); renderDriveBox(); renderLockBox(); renderInstallBox();
+  renderSyncBox(); renderFolderBox(); renderDriveBox(); renderLockBox(); renderInstallBox(); renderStoreLine();
   if (LOOKS) { $('setFilter').value = settings.filter; $('setFilter').addEventListener('change', e => { settings.filter = e.target.value; saveSettings(); }); }
   $('setPage').value = settings.pageSize; $('setPage').addEventListener('change', e => { settings.pageSize = e.target.value; saveSettings(); });
+}
+// What this device holds and whether the browser promises to keep it: the one line that tells a
+// vanished store from a store the app does not show.
+async function renderStoreLine() {
+  const el = $('storeLine'); if (!el || !navigator.storage) return;
+  let used = 0, kept = null;
+  try { const e = await navigator.storage.estimate(); used = e.usage || 0; } catch (e) {}
+  try { if (navigator.storage.persisted) kept = await navigator.storage.persisted(); } catch (e) {}
+  if (!el.isConnected) return;
+  const live = docs.filter(d => !d.deleted).length;
+  el.textContent = 'On this device: ' + live + (live === 1 ? ' document' : ' documents') + ' · ' + (used >= 1048576 ? (used / 1048576).toFixed(1) + ' MB' : Math.round(used / 1024) + ' KB') +
+    (kept === null ? '' : kept ? ' · protected against automatic clearing' : ' · not protected: this browser may clear it when space runs low');
 }
 const LOCK_TEXT = {
   prf: ['🔒 Locked with fingerprint / screen lock', 'The key to your scans is released only by this phone\'s screen lock.'],

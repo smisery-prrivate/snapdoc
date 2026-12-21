@@ -411,6 +411,13 @@ and do not fork copies.
 - v12: the document view, the camera, the lock screen and the start-up: fixes for the remaining
   findings of review round 2 (see `REVIEW.md`); database version 2; the stored crop starts from
   the outline the camera showed; a message never catches a tap meant for what lies under it.
+- v19: the focus gate of the automatic shutter is calmer (smoothed measure, a lenient bar, at most
+  one second of waiting, the ring stays full); a tap on the shutter while a shot is still being
+  taken is taken right after instead of being dropped; a cloud that cannot be reached is said on the status
+  line instead of a tick with a stale time, and a sync that has not succeeded for two days is shown
+  as a warning; the menu shows what this device holds (documents, storage used, whether the
+  browser promises to keep it). A daily keep-alive request from GitHub keeps the free cloud project from being
+  paused for inactivity (`.github/workflows/keepalive.yml`).
 - v18: sharp shots. The shutter takes the live view three times within a quarter second and the
   still camera's photo, measures the sharpness of each and keeps the sharpest (the photo wins unless
   it is clearly blurrier, since it has more pixels); the automatic shutter waits until the focus has

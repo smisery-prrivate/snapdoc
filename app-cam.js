@@ -17,7 +17,7 @@ let camSess = 0, lastShot = null, shotsPending = 0;
 let storedThumb = '', autoFails = 0, autoStuck = false, pickerOpen = false;
 // sharpHist: the sharpness of the last live pictures (the automatic shutter fires only once the focus has
 // settled); lastShotSource: where the last stored shot came from ('photo' = the still camera, 'frame' = the live view)
-let sharpHist = [], lastShotSource = '';
+let sharpHist = [], lastShotSource = '', sharpEma = 0, focusWaitSince = 0;
 
 function updateCamUI() {
   $('modeSingle').classList.toggle('on', !settings.batch); $('modeBatch').classList.toggle('on', settings.batch);
@@ -36,7 +36,7 @@ async function openCamera(doc) {
   if (doc && !hasContent(doc)) { toast(STILL_DOWNLOADING); return; }
   camDoc = doc || null; camFromDoc = !!doc; camCount = 0; shooting = false; camSess++; lastShot = null; storedThumb = ''; autoFails = 0; autoStuck = false;
   lastQuad = null; liveQuad = null; autoHold = null; holdSig = null; holdUntil = 0; anchorQuad = null; readyFrac = 0;
-  $('doneThumb').hidden = true; $('camMsg').hidden = true; $('shutter').disabled = false; setHint(''); hidePeek();
+  $('doneThumb').hidden = true; $('camMsg').hidden = true; $('shutter').disabled = false; setHint(''); hidePeek(); tapQueued = false;
   push('cam'); updateCamUI();
   startDetWorker();                                  // it warms up while the camera starts
   await startStream();
@@ -141,13 +141,16 @@ async function detectOnce(v) {
   try { sharp = IMG.sharpness(v, 240); } catch (e) { sharp = 0; }
   return { det, sharp };
 }
-// The focus has settled when the live picture is about as sharp as the sharpest picture of the last
-// one and a half seconds (a hunting focus or a moving hand show as a dip).
+// The focus has settled when the smoothed sharpness of the live picture is close to the sharpest
+// moment of the last one and a half seconds (a hunting focus or a moving hand show as a dip). The
+// measure is noisy, so it is smoothed, the bar is lenient (two thirds), and the wait never exceeds a
+// second: a page that holds still is taken then in any case.
 function focusSettled(sharp, now) {
-  sharpHist.push({ t: now, s: sharp }); sharpHist = sharpHist.filter(e => now - e.t < 1500);
+  sharpEma = sharpEma ? sharpEma * 0.6 + sharp * 0.4 : sharp;
+  sharpHist.push({ t: now, s: sharpEma }); sharpHist = sharpHist.filter(e => now - e.t < 1500);
   if (sharpHist.length < 3) return false;
   const max = Math.max(...sharpHist.map(e => e.s));
-  return max <= 0 || sharp >= 0.8 * max;
+  return max <= 0 || sharpEma >= 0.67 * max;
 }
 async function detectTick() {
   if (!liveOn) return;
@@ -177,13 +180,14 @@ function onDetection(res, v, now) {
         if (sg && sigDiff(sg, holdSig) > 12) { if (!sigMissSince) sigMissSince = now; else if (now - sigMissSince > 450) autoHold = null; } else sigMissSince = 0;      // another page lies there now
       }
       anchorQuad = null; hint = autoStuck ? 'Not captured · tap the shutter to try again' : settings.batch ? 'Captured · next page' : '';
-    } else if (!full) { anchorQuad = null; autoStuck = false; hint = 'Looking for a document'; }
+    } else if (!full) { anchorQuad = null; autoStuck = false; focusWaitSince = 0; hint = 'Looking for a document'; }
     else {
       if (!anchorQuad || quadDist(full, anchorQuad) > 0.03 * diag) { anchorQuad = full; stableSince = now; }      // moved: the clock starts again
       readyFrac = Math.min(1, (now - stableSince) / 900);
       hint = 'Hold still';
-      if (readyFrac >= 1 && !inFocus) { readyFrac = 0.95; hint = 'Hold still · focusing'; }      // the page holds still but the focus does not yet: wait a moment longer
-      else if (readyFrac >= 1) { anchorQuad = null; lastQuad = full; setHint(hint); shoot(); return; }
+      if (readyFrac >= 1 && !inFocus && (!focusWaitSince || now - focusWaitSince < 1000)) { if (!focusWaitSince) focusWaitSince = now; hint = 'Hold still · focusing'; }      // the page holds still but the focus does not yet: up to a second longer, the ring stays full
+      else if (readyFrac >= 1) { anchorQuad = null; lastQuad = full; focusWaitSince = 0; setHint(hint); shoot(); return; }
+      else focusWaitSince = 0;
     }
     lastQuad = full;
   }
@@ -301,7 +305,16 @@ function captureFailed() {
   if (autoFails >= 2) { autoStuck = true; holdUntil = performance.now() + 3000; setHint('Not captured · tap the shutter to try again'); }
   else setHint('Not captured · hold still again');
 }
+// A tap on the shutter while a shot is still being taken (the still camera needs up to a second) is
+// not lost: it is taken right after, once, for the same document.
+let tapQueued = false;
 async function shoot() {
+  if (shooting) { if (stream && !locked && !passive && !restarting) tapQueued = true; return; }
+  const sess = camSess;
+  try { await shootOnce(); }
+  finally { if (tapQueued) { tapQueued = false; if (sess === camSess && current() === 'cam' && !locked && !passive) shoot(); } }
+}
+async function shootOnce() {
   const v = $('video');
   if (shooting || !stream || locked || passive || restarting || !v.videoWidth) return;      // no picture in the viewfinder yet: nothing to take
   shooting = true; shotsPending++; autoStuck = false;

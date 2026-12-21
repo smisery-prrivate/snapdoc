@@ -106,8 +106,16 @@ async function ensureSession() {
     session = { access_token: t.access_token, refresh_token: t.refresh_token, expires_at: p.exp, email: session.email, uid: session.uid };
     await storeSession();
     return true;
-  } catch (e) { return false; }
+  } catch (e) {                                                   // no answer at all: said so, never a silent tick
+    setSyncState(navigator.onLine === false ? 'offline' : 'error', netText(e));
+    return false;
+  }
 }
+// A request that got no answer at all (DNS, a paused cloud project, a captive portal) shows as a
+// TypeError "Failed to fetch"; said in words, with the one cause the owner can mend.
+const netText = e => e instanceof TypeError || /Failed to fetch|NetworkError|Load failed/i.test(errText(e))
+  ? (navigator.onLine === false ? 'No internet connection.' : 'The cloud cannot be reached. If this lasts for days, the cloud project is probably paused for inactivity: its owner has to open it in the Supabase dashboard and restore it.')
+  : errText(e);
 // One request to the cloud. While a sync pass runs it carries the pass's abort signal, so a pass
 // that is cut off really stops. A 401 from the data API (the device clock may be behind the token's
 // lifetime) refreshes the session once and repeats the request.
@@ -454,7 +462,7 @@ async function syncNow() {
     if (failed) throw new Error('Could not download ' + failed + (failed === 1 ? ' document: ' : ' documents: ') + why);
     setSyncState('ok');
   } catch (e) {
-    if (session && !passive && !ctl.signal.aborted) setSyncState(navigator.onLine === false ? 'offline' : 'error', errText(e));
+    if (session && !passive && !ctl.signal.aborted) setSyncState(navigator.onLine === false ? 'offline' : 'error', netText(e));
   } finally { syncing = false; if (syncCtl === ctl) syncCtl = null; if (syncAgain) { syncAgain = false; scheduleSync(); } afterNav(); }
 }
 // "Downloading 3 of 12 · 25% · name": the first sync on a new device shows how far it is
@@ -532,7 +540,9 @@ function renderSyncLine() {
   if (syncState === 'error') { el.className = 'subline err'; el.textContent = '⚠ Sync failed · last success ' + lastOkLabel() + ' · tap for details'; return; }
   if (syncState === 'offline') { el.textContent = '⏸ Offline · last synced ' + lastOkLabel(); return; }
   if (syncState === 'busy') { el.textContent = '↻ ' + syncMsg + '…'; return; }
-  el.textContent = +localStorage.getItem(okKey()) ? '✓ Encrypted sync on · last synced ' + lastOkLabel() : 'Connecting to the cloud…';
+  const okAt = +localStorage.getItem(okKey()) || 0;
+  if (okAt && Date.now() - okAt > 2 * 864e5) { el.className = 'subline err'; el.textContent = '⚠ Not synced for ' + Math.floor((Date.now() - okAt) / 864e5) + ' days · tap for details'; return; }      // a tick would hide a cloud that has been silent for days
+  el.textContent = okAt ? '✓ Encrypted sync on · last synced ' + lastOkLabel() : 'Connecting to the cloud…';
 }
 $('syncline').addEventListener('click', () => { if (folder && folderState === 'reconnect' && folderPending().length) { folderTap(); return; } openSheet(); });      // the browser's folder question needs the tap itself
 function renderSyncBox() {

@@ -526,6 +526,7 @@ function lastOkLabel() {
   return m < 1 ? 'just now' : m < 60 ? m + ' min ago' : Math.floor(m / 60) + ' h ago';
 }
 function renderSyncLine() {
+  renderOnlyLine();
   const el = $('syncline'); el.className = 'subline';
   if (folder && folderState === 'reconnect' && folderPending().length) { el.className = 'subline err'; el.textContent = 'PDF copies need a tap · tap here'; return; }
   if (folder && folderState === 'error') { el.className = 'subline err'; el.textContent = '⚠ PDF copies: ' + folderMsg; return; }

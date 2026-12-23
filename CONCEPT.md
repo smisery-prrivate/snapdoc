@@ -412,6 +412,7 @@ and do not fork copies.
   findings of review round 2 (see `REVIEW.md`); database version 2; the stored crop starts from
   the outline the camera showed; a message never catches a tap meant for what lies under it.
 - v19: the focus gate of the automatic shutter is calmer (smoothed measure, a lenient bar, at most
+- v20: a red line under the title counts the documents that exist only on this device (not in the cloud, not as a PDF in Drive or a folder, never shared or saved); one tap hands them out as PDFs. With a working way out a fresh scan gets ten minutes before it counts. Before the sign-in at Google, which leaves the page, the app asks to save such documents first. Reason: in December 2026 the browser storage of the whole web address was cleared on the phone and took ten weeks of scans along, while the cloud was paused and nothing said so.
   one second of waiting, the ring stays full); a tap on the shutter while a shot is still being
   taken is taken right after instead of being dropped; a cloud that cannot be reached is said on the status
   line instead of a tick with a stale time, and a sync that has not succeeded for two days is shown

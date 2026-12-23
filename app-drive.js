@@ -31,9 +31,17 @@ function drivePending() {
   return docs.filter(d => d.deleted ? !!d.drive : hasContent(d) && d.pages.some(p => !p.status) && (!d.drive || d.drive.rev < d.rev || d.drive.name !== fileName(d)));
 }
 // Off to Google. silent: no screen, only works when the user is still signed in to Google in this browser.
-function driveConnect(silent) {
+function driveConnect(silent, sure) {
   if (!DRIVE || passive) return;
-  if (persistQueued || persistFailed) { persistChain.then(ok => { if (ok) driveConnect(silent); else if (!silent) toast('The document list could not be saved; try again.'); }); return; }      // never leave with a write still queued or refused
+  if (!silent && !sure) {                  // signing in at Google leaves this page: nothing that exists only here goes along unasked
+    const n = onlyHere(0).length;
+    if (n) {
+      popup('Save your scans first?', (n === 1 ? '1 document exists' : n + ' documents exist') + ' only in this browser so far. Signing in at Google leaves this page; with a PDF of ' + (n === 1 ? 'it' : 'them') + ' saved first, nothing can get lost on the way.',
+        [{ label: n === 1 ? 'Save the PDF first' : 'Save ' + n + ' PDFs first', cls: 'primary', fn: saveOnlyHere }, { label: 'Continue to Google', fn: () => driveConnect(false, true) }, { label: 'Cancel', cls: 'quiet' }]);
+      return;
+    }
+  }
+  if (persistQueued || persistFailed) { persistChain.then(ok => { if (ok) driveConnect(silent, sure); else if (!silent) toast('The document list could not be saved; try again.'); }); return; }      // never leave with a write still queued or refused
   const nonce = uid();
   try { sessionStorage.setItem(DRIVE_NONCE_KEY, nonce); } catch (e) { toast('This browser blocks session storage; Google Drive cannot be connected here.'); return; }
   const p = new URLSearchParams({ client_id: DRIVE.clientId, redirect_uri: driveRedirect(), response_type: 'token', scope: DRIVE.scope, state: DRIVE_STATE + '.' + nonce, include_granted_scopes: 'true' });

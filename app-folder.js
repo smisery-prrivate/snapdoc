@@ -41,7 +41,9 @@ async function folderPermission(ask) {
 // the user picks the folder (a tap is needed: the browser shows its own chooser)
 async function folderChoose() {
   if (!FOLDER || passive) return;
-  let h; try { h = await self.showDirectoryPicker({ mode: 'readwrite', id: 'snapdoc-copies', startIn: 'documents' }); } catch (e) { if (e && e.name === 'AbortError') return; toast('The folder could not be chosen: ' + errText(e)); return; }
+  let h; pickerOpen = true;
+  try { h = await self.showDirectoryPicker({ mode: 'readwrite', id: 'snapdoc-copies', startIn: 'documents' }); } catch (e) { if (e && e.name === 'AbortError') return; toast('The folder could not be chosen: ' + errText(e)); return; }
+  finally { setTimeout(() => { pickerOpen = false; }, 1500); }
   folder = { handle: h, name: h.name || 'folder' }; folderState = ''; folderMsg = ''; folderFail.clear();
   for (const d of docs) delete d.fcopy;                               // a new folder: every document is copied there
   await storeFolder(); persist(); renderFolderBox(); renderSyncLine();

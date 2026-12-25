@@ -3,7 +3,7 @@ if (self !== top) { try { document.documentElement.hidden = true; } catch (e) {}
 /* Snapdoc core: helpers, settings, encrypted storage, the document model, the processing
    queue, screens and the back button. The app is several plain script files that share one
    scope (no build step); index.html loads them in order. */
-const VERSION = 'v20';
+const VERSION = 'v21';
 const $ = id => document.getElementById(id);
 const IMG = self.SnapdocImaging;
 const CFG = self.APP_CONFIG || {};
@@ -215,6 +215,7 @@ async function resealAll() {
         if (sr && sr.data) { const nb = await Vault.reseal(sr.data, aad); if (nb) await idb.cas('meta', id, c => c && sameIv(c.data, sr.data) ? { id, data: nb } : undefined); }
       }
       if (!(await Vault.resealCloudKey(session ? session.uid : ''))) break;
+      if (!(await Vault.resealBackupKey())) break;
       let under = true;                                             // read back: nothing in meta may still be under a previous key
       for (const [id, aad] of [['docs', 'sd|docs']].concat(SMALL)) { const r = await idb.get('meta', id); if (r && r.data && (await Vault.reseal(r.data, aad)) !== null) under = false; }
       if (!under) break;
@@ -292,7 +293,7 @@ function save(opts) {
   for (const d of docs) { const s = sigOf(d); if (snap[d.id] !== s) { d.updated_at = Math.max(now, d.updated_at + 1); snap[d.id] = s; } }
   docs = docs.filter(d => !(d.deleted && now - d.updated_at > 60 * 864e5 && settledTombstone(d)));
   const stored = persist();
-  if (!opts || opts.sync !== false) { scheduleSync(); scheduleDrive(); scheduleFolder(); }
+  if (!opts || opts.sync !== false) { scheduleSync(); scheduleDrive(); scheduleFolder(); scheduleBackup(); }
   return stored;
 }
 const alive = () => docs.filter(d => !d.deleted).sort((a, b) => b.created_at - a.created_at);

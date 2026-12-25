@@ -16,11 +16,14 @@
                    re-encrypts older records in the background until the previous key can go.
    CK  cloud key   random AES-256-GCM key shared by the user's devices. Encrypts everything that
                    is uploaded. It travels between devices only inside an "envelope" that is
-                   wrapped with the user's encryption password; the server never sees CK. */
+                   wrapped with the user's encryption password; the server never sees CK.
+   BK  backup key  random AES-256-GCM key for the backup files written outside the browser's
+                   storage. Every backup file carries BK inside an envelope wrapped with the
+                   backup password, so a file opens anywhere with that password alone. */
 const Vault = (() => {
   const te = new TextEncoder(), td = new TextDecoder();
-  const KEYS_ID = 'keys', CK_ID = 'ck', PBKDF_ITER = 600000, BOX_FILE = 'snapdoc-devbox';
-  let kv = null, rec = null, LK = null, LKraw = null, olds = [], CK = null, CKraw = null, ckUid = null;
+  const KEYS_ID = 'keys', CK_ID = 'ck', BK_ID = 'bk', PBKDF_ITER = 600000, BOX_FILE = 'snapdoc-devbox';
+  let kv = null, rec = null, LK = null, LKraw = null, olds = [], CK = null, CKraw = null, ckUid = null, BK = null;
   let keyGen = 0, rotating = 0;      // keyGen rises with every renewal of LK; rotating > 0 while one is under way
   // The key record is never changed in memory before it is stored: a refused write leaves memory
   // and storage alike, so no lock can exist in memory only and no unlock can run on such a lock.
@@ -319,6 +322,39 @@ const Vault = (() => {
   }
   const rewrapEnvelope = (password, uid) => wrapEnvelope(need(CKraw), password, uid);
   async function dropCloudKey() { CK = CKraw = null; ckUid = null; if (kv) await kv.del(CK_ID); }
+  // ---------- backup key and its password envelope ----------
+  // The envelope is no secret (a salt and the wrapped key); it is kept beside the key so that every
+  // backup file can carry it. Returns the envelope, or null when no backup is set up.
+  async function loadBackupKey() {
+    BK = null;
+    const r = await kv.get(BK_ID); if (!r || !r.env) return null;
+    try { BK = await importAes(new Uint8Array(await openLocal(r.box, 'sd|bk|local'))); } catch (e) { BK = null; return null; }
+    return r.env;
+  }
+  async function keepBackupKey(raw, env) { await kv.put({ id: BK_ID, box: await sealWith(need(LK), raw, 'sd|bk|local'), env }); BK = await importAes(raw); }
+  async function newBackupKey(password) {
+    const raw = rand(32), salt = rand(16), k = await pbkdfKey(password, salt, PBKDF_ITER);
+    const env = { salt: b64(salt), iter: PBKDF_ITER, wrapped: b64(await sealWith(k, raw, 'sd|bk|env')) };
+    await keepBackupKey(raw, env); return env;
+  }
+  // Opens the envelope of a backup file with its password. keep: this device takes that key as its own
+  // backup key (a restore on a device that has none), so later backups stay under the same password.
+  async function openBackupEnv(env, password, keep) {
+    const iter = Math.min(5000000, Math.max(100000, +env.iter || 0));
+    const k = await pbkdfKey(password, unb64(env.salt), iter);
+    let raw; try { raw = new Uint8Array(await openWith(k, unb64(env.wrapped), 'sd|bk|env')); } catch (e) { throw new Error('Wrong backup password'); }
+    const kept = { salt: env.salt, iter, wrapped: env.wrapped };
+    if (keep) await keepBackupKey(raw, kept);
+    const key = await importAes(raw);
+    return { env: kept, open: (buf, aad) => openWith(key, buf, aad) };
+  }
+  async function resealBackupKey() {
+    const r = await kv.get(BK_ID); if (!r) return true;
+    const nb = await reseal(r.box, 'sd|bk|local'); if (nb) await kv.put({ id: BK_ID, box: nb, env: r.env });
+    const back = await kv.get(BK_ID); return !back || (await reseal(back.box, 'sd|bk|local')) === null;
+  }
+  async function dropBackupKey() { BK = null; if (kv) await kv.del(BK_ID); }
+  const needB = () => { if (!BK) throw new Error('No backup key on this device.'); return BK; };
   function suggestPassword() {
     const abc = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789', out = []; let s = '';      // 31 symbols, about 99 bits, no modulo bias
     while (out.length < 20) for (const b of rand(40)) if (b < 248 && out.length < 20) out.push(abc[b % 31]);
@@ -338,6 +374,8 @@ const Vault = (() => {
     hasCloudKey: uid => !!CK && ckUid === uid, loadCloudKey, newEnvelope, openEnvelope, rewrapEnvelope, dropCloudKey,
     cseal: (data, aad) => sealWith(need(CK), data, aad), copen: (buf, aad) => openWith(need(CK), buf, aad),
     csealJson: async (obj, aad) => b64(await sealWith(need(CK), te.encode(JSON.stringify(obj)), aad)),
-    copenJson: async (s, aad) => JSON.parse(td.decode(await openWith(need(CK), unb64(s), aad)))
+    copenJson: async (s, aad) => JSON.parse(td.decode(await openWith(need(CK), unb64(s), aad))),
+    hasBackupKey: () => !!BK, loadBackupKey, newBackupKey, openBackupEnv, resealBackupKey, dropBackupKey,
+    bseal: (data, aad) => sealWith(needB(), data, aad), bopen: (buf, aad) => openWith(needB(), buf, aad)
   };
 })();

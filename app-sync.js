@@ -528,11 +528,14 @@ function lastOkLabel() {
 function renderSyncLine() {
   renderOnlyLine();
   const el = $('syncline'); el.className = 'subline';
+  if (bfolder && bakEnv && bakState === 'reconnect' && bakPending().length) { el.className = 'subline err'; el.textContent = 'The backup needs a tap · tap here'; return; }
+  if (bfolder && bakEnv && bakState === 'error') { el.className = 'subline err'; el.textContent = '⚠ Backup: ' + bakMsg; return; }
   if (folder && folderState === 'reconnect' && folderPending().length) { el.className = 'subline err'; el.textContent = 'PDF copies need a tap · tap here'; return; }
   if (folder && folderState === 'error') { el.className = 'subline err'; el.textContent = '⚠ PDF copies: ' + folderMsg; return; }
   if (drive && driveState === 'reconnect' && drivePending().length) { el.className = 'subline err'; el.textContent = 'Google Drive needs a tap to reconnect · tap here'; return; }
-  if (!SYNC) { el.textContent = 'Encrypted on this device'; return; }
-  if (!session) { el.textContent = 'Encrypted on this device · tap to add cloud sync'; return; }
+  const bk = bfolder && bakEnv ? ' · backup in "' + bfolder.name + '"' : '';
+  if (!SYNC) { el.textContent = 'Encrypted on this device' + bk; return; }
+  if (!session) { el.textContent = 'Encrypted on this device' + (bk || ' · tap to add cloud sync'); return; }
   if (!Vault.hasCloudKey(session.uid)) {
     el.className = 'subline err';
     el.textContent = syncState === 'error' ? '⚠ ' + syncMsg : keyNeed ? 'Cloud sync is waiting for your encryption password · tap here' : 'Connecting to the cloud…';
@@ -545,7 +548,7 @@ function renderSyncLine() {
   if (okAt && Date.now() - okAt > 2 * 864e5) { el.className = 'subline err'; el.textContent = '⚠ Not synced for ' + Math.floor((Date.now() - okAt) / 864e5) + ' days · tap for details'; return; }      // a tick would hide a cloud that has been silent for days
   el.textContent = okAt ? '✓ Encrypted sync on · last synced ' + lastOkLabel() : 'Connecting to the cloud…';
 }
-$('syncline').addEventListener('click', () => { if (folder && folderState === 'reconnect' && folderPending().length) { folderTap(); return; } openSheet(); });      // the browser's folder question needs the tap itself
+$('syncline').addEventListener('click', () => { if (bfolder && bakEnv && bakState === 'reconnect' && bakPending().length) { bakTap(); return; } if (folder && folderState === 'reconnect' && folderPending().length) { folderTap(); return; } openSheet(); });      // the browser's folder question needs the tap itself
 function renderSyncBox() {
   const box = $('syncBox'); if (!box) return;
   const hasKey = !!session && Vault.hasCloudKey(session.uid);

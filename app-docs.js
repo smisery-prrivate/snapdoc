@@ -107,12 +107,12 @@ $('selSave').addEventListener('click', () => selAction(false));
 // along for good. The line under the title says so, and one tap hands them out as PDFs.
 const ONLY_GRACE = 10 * 60000;        // with a working way out (cloud, Drive, folder) a fresh scan gets this long before the line appears
 const inCloud = d => d.up_rev > 0 && d.up_rev === d.rev && (d.rtag || '') === (d.up_tag || '') && d.pushed_rev === d.rev && (d.pushed_tag || '') === (d.up_tag || '');
-const safeElsewhere = d => inCloud(d) || !!(d.drive && d.drive.rev >= d.rev) || !!(d.fcopy && d.fcopy.rev >= d.rev) || d.out >= d.rev;
+const safeElsewhere = d => inCloud(d) || !!(d.drive && d.drive.rev >= d.rev) || !!(d.fcopy && d.fcopy.rev >= d.rev) || !!(d.bak && d.bak.rev >= d.rev) || d.bdl >= d.rev || d.out >= d.rev;
 function onlyHere(grace) {
   const now = Date.now();
   return docs.filter(d => !d.deleted && hasContent(d) && d.pages.some(p => !p.status) && !safeElsewhere(d) && now - d.rev >= (grace || 0));
 }
-const hasWayOut = () => { try { return !!(SYNC && session) || !!drive || !!folder; } catch (e) { return false; } };
+const hasWayOut = () => { try { return !!(SYNC && session) || !!drive || !!folder || !!(bakEnv && bfolder); } catch (e) { return false; } };
 function markOut(list) { for (const d of list) if (d && !d.deleted) d.out = d.rev; persist(); renderOnlyLine(); }      // this version left the device as a PDF
 function renderOnlyLine() {
   const el = $('onlyline'); if (!el) return;
@@ -129,8 +129,9 @@ function saveOnlyHere() {
 function onlyTap() {
   const n = onlyHere(0).length; if (!n) { renderOnlyLine(); return; }
   popup(n === 1 ? '1 document exists only here' : n + ' documents exist only here',
-    'Stored in this browser and nowhere else: not in the cloud, not as a PDF in Google Drive or a folder, never shared or saved from here. If the storage of this browser is cleared, by you, by the phone or by the browser itself, ' + (n === 1 ? 'it is' : 'they are') + ' gone for good.',
-    [{ label: n === 1 ? 'Save the PDF now' : 'Save ' + n + ' PDFs now', cls: 'primary', fn: saveOnlyHere }, { label: 'Later', cls: 'quiet' }]);
+    'Stored in this browser and nowhere else: not in the cloud, not in a backup, not as a PDF in Google Drive or a folder, never shared or saved from here. If the storage of this browser is cleared, by you, by the phone or by the browser itself, ' + (n === 1 ? 'it is' : 'they are') + ' gone for good.',
+    (!bakEnv ? [{ label: 'Set up the encrypted backup', cls: 'primary', fn: openSheet }] : !bfolder ? [{ label: 'Save an encrypted backup file', cls: 'primary', fn: bakDownload }] : [])
+      .concat([{ label: n === 1 ? 'Save the PDF now' : 'Save ' + n + ' PDFs now', cls: bakEnv && bfolder ? 'primary' : '', fn: saveOnlyHere }, { label: 'Later', cls: 'quiet' }]));
 }
 $('onlyline').addEventListener('click', onlyTap);
 setInterval(renderOnlyLine, 60000);

@@ -81,6 +81,7 @@ revoke all on public.sd_keys from anon;
 grant usage on schema public to authenticated;
 grant select, insert, update, delete on public.sd_documents to authenticated;
 grant select, insert, update on public.sd_keys to authenticated;
+grant usage, select on sequence public.sd_stamp to authenticated;      -- the stamp trigger runs as the signed-in user
 
 drop policy if exists "sd select" on public.sd_documents;
 drop policy if exists "sd insert" on public.sd_documents;

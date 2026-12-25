@@ -94,10 +94,17 @@ async function selAction(share) {
 $('selShare').addEventListener('click', () => selAction(true));
 $('selDelete').addEventListener('click', () => {
   const list = [...selected].map(byId).filter(d => d && !d.deleted); if (!list.length) return;
-  popup(list.length === 1 ? 'Delete this document?' : 'Delete ' + list.length + ' documents?', 'All their pages and PDFs are removed' + (SYNC && session ? ' here and in the cloud' : '') + '.', [
-    // the lists are detached and stored first, then the records go: an interruption leaves only records nothing refers to
-    { label: 'Delete', cls: 'danger', fn: async () => { const gone = list.map(d => { const g = d.pages; d.pages = []; d.deleted = true; return g; }); const stored = save(); setSelectMode(false); renderAll(); if (await stored) { for (let k = 0; k < list.length; k++) await purgeDocData(list[k], gone[k]); persist(); } toast(list.length === 1 ? 'Document deleted' : list.length + ' documents deleted'); } },
-    { label: 'Keep', cls: 'quiet' }]);
+  const inBackup = !!(bakEnv && bfolder) && list.some(d => d.bak);      // the same question as for one document: the backup copies stay, or they go for good
+  // the lists are detached and stored first, then the records go: an interruption leaves only records nothing refers to
+  const del = forGood => async () => {
+    const gone = list.map(d => { const g = d.pages; d.pages = []; d.deleted = true; if (forGood) d.bakGone = true; return g; }); const stored = save(); setSelectMode(false); renderAll();
+    if (await stored) { for (let k = 0; k < list.length; k++) await purgeDocData(list[k], gone[k]); persist(); }
+    toast((list.length === 1 ? 'Document deleted' : list.length + ' documents deleted') + (forGood ? ', also from the backup' : ''));
+  };
+  popup(list.length === 1 ? 'Delete this document?' : 'Delete ' + list.length + ' documents?', 'All their pages and PDFs are removed' + (SYNC && session ? ' here and in the cloud' : '') + '.' +
+      (inBackup ? ' The encrypted backup copies can stay: they then move into the subfolder "' + BAK_TRASH + '" of the backup folder. Or they are deleted for good as well.' : ''),
+    inBackup ? [{ label: list.length === 1 ? 'Delete, keep the backup copy' : 'Delete, keep the backup copies', cls: 'danger', fn: del(false) }, { label: 'Delete for good, also from the backup', cls: 'danger', fn: del(true) }, { label: 'Keep', cls: 'quiet' }]
+      : [{ label: 'Delete', cls: 'danger', fn: del(false) }, { label: 'Keep', cls: 'quiet' }]);
 });
 $('selSave').addEventListener('click', () => selAction(false));
 // ---------- "only on this device" ----------
@@ -239,17 +246,22 @@ async function fixCrop(d, p) {
 function confirmDeleteDoc(d, title) {
   settleToast();                                                   // a page still waiting for Undo is settled before the question is asked
   const n = d.pages.length, rev = d.rev;
-  popup(title || 'Delete this document?', 'All ' + n + (n === 1 ? ' page' : ' pages') + ' and the PDF are removed' + (SYNC && session ? ' here and in the cloud' : '') + '.', [
-    // the change is recorded before the first wait, so a sync running at the same moment cannot swallow it;
-    // the page list is detached and stored first, then the records go: an interruption leaves only records nothing refers to
-    { label: 'Delete', cls: 'danger', fn: async () => {
-      if (d.deleted || d.pages.length !== n || d.rev !== rev) { toast('The document changed meanwhile. Nothing was deleted.'); return; }
-      const gone = d.pages; d.pages = []; d.deleted = true; const stored = save();
-      closeDocView(d);                                            // the camera on top of it goes too
-      renderAll(); toast('Document deleted');
-      if (await stored) { await purgeDocData(d, gone); persist(); }      // the records go only once the list without them is on disk; otherwise the sweep finds them later
-    } },
-    { label: 'Keep', cls: 'quiet' }]);
+  // With a backup folder the question has two answers: the backup copy stays (it moves into the
+  // subfolder for deleted documents) or it goes for good. The app never decides the second by itself.
+  const inBackup = !!(bakEnv && bfolder && d.bak);
+  // the change is recorded before the first wait, so a sync running at the same moment cannot swallow it;
+  // the page list is detached and stored first, then the records go: an interruption leaves only records nothing refers to
+  const del = forGood => async () => {
+    if (d.deleted || d.pages.length !== n || d.rev !== rev) { toast('The document changed meanwhile. Nothing was deleted.'); return; }
+    const gone = d.pages; d.pages = []; d.deleted = true; if (forGood) d.bakGone = true; const stored = save();
+    closeDocView(d);                                            // the camera on top of it goes too
+    renderAll(); toast(forGood ? 'Document deleted, also from the backup' : 'Document deleted');
+    if (await stored) { await purgeDocData(d, gone); persist(); }      // the records go only once the list without them is on disk; otherwise the sweep finds them later
+  };
+  popup(title || 'Delete this document?', 'All ' + n + (n === 1 ? ' page' : ' pages') + ' and the PDF are removed' + (SYNC && session ? ' here and in the cloud' : '') + '.' +
+      (inBackup ? ' The encrypted backup copy can stay: it then moves into the subfolder "' + BAK_TRASH + '" of the backup folder. Or it is deleted for good as well.' : d.bdl ? ' A backup file you saved earlier still holds it.' : ''),
+    inBackup ? [{ label: 'Delete, keep the backup copy', cls: 'danger', fn: del(false) }, { label: 'Delete for good, also from the backup', cls: 'danger', fn: del(true) }, { label: 'Keep', cls: 'quiet' }]
+      : [{ label: 'Delete', cls: 'danger', fn: del(false) }, { label: 'Keep', cls: 'quiet' }]);
 }
 // The new picture of a page is stored under a new id, the list is switched to it and stored, and
 // only then is the old record removed: a save that is lost leaves the old page whole. false: the

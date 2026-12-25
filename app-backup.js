@@ -17,7 +17,8 @@
 
    The app is an interface to these files and never removes one. The file of a document that is
    deleted in the app moves into the subfolder "sp-deleted" of the backup folder and stays there
-   until the user removes it by hand; turning the backup off, choosing another folder and "Erase
+   until the user removes it by hand, unless the user answered the delete question with "for good,
+   also from the backup": then, and only then, the file is removed; turning the backup off, choosing another folder and "Erase
    and reset" leave every file where it is. */
 const BFOLDER = typeof self.showDirectoryPicker === 'function';
 const BAK_MAGIC = 'SDBK0001', BAK_EXT = '.snapdoc', BAK_PRE = 'sp-', BAK_TRASH = 'sp-deleted';      // every file starts with "sp-", so a search in the phone's file manager finds them
@@ -114,14 +115,15 @@ async function bakWrite(d) {
 async function bakRetire(d) {
   const name = bakName(d); let file = null;
   try { file = await (await bfolder.handle.getFileHandle(name)).getFile(); } catch (e) { if (!e || e.name !== 'NotFoundError') throw e; }
-  if (file) {
+  if (file && d.bakGone) await bfolder.handle.removeEntry(name);        // the user chose "for good, also from the backup"
+  else if (file) {
     const dir = await bfolder.handle.getDirectoryHandle(BAK_TRASH, { create: true });
     const w = await (await dir.getFileHandle(name, { create: true })).createWritable(); await w.write(file); await w.close();
     const back = await (await dir.getFileHandle(name)).getFile();
     if (back.size !== file.size) throw new Error('the copy for the deleted document is incomplete');
     await bfolder.handle.removeEntry(name);
   }
-  delete d.bak; persist();
+  delete d.bak; delete d.bakGone; persist();
 }
 function scheduleBackup(ms) { if (!bakEnv || !bfolder || passive) return; clearTimeout(bakTimer); bakTimer = setTimeout(bakNow, ms == null ? 2500 : ms); }
 async function bakNow() {
@@ -135,7 +137,7 @@ async function bakNow() {
       if (passive || locked || !bfolder || !bakEnv) break;
       const f = bakFail.get(d.id);
       if (f && f.rev === d.rev && Date.now() < f.until) { failed++; why = f.why; continue; }
-      setBakState('busy', 'Backup: ' + (d.deleted ? 'setting aside' : 'writing') + ' ' + docLabel(d));
+      setBakState('busy', 'Backup: ' + (d.deleted ? (d.bakGone ? 'removing' : 'setting aside') : 'writing') + ' ' + docLabel(d));
       try { if (d.deleted) await bakRetire(d); else await bakWrite(d); bakFail.delete(d.id); }
       catch (e) {
         if (e && (e.name === 'NotAllowedError' || e.name === 'SecurityError')) { setBakState('reconnect', ''); return; }
@@ -342,7 +344,7 @@ function renderBackupBox() {
     const line = bakState === 'busy' ? bakMsg + '…' : bakState === 'reconnect' ? 'The browser wants a tap before the folder may be written again.' : bakState === 'error' ? bakMsg : s.inFolder + ' of ' + s.total + ' documents in the backup';
     box.innerHTML = '<div class="statecard' + (err ? ' err' : '') + '"><div class="t">Encrypted backup in "' + esc(bfolder.name) + '"</div><div class="s">' + esc(line) + '</div></div>' +
       (bakState === 'reconnect' ? '<button id="bakRe" class="btn primary">Allow again</button>' : '<button id="bakNowBtn" class="btn">Back up now</button>') +
-      '<div class="hint">Snapdoc never removes a backup file. When you delete a document here, its file moves into the subfolder "' + BAK_TRASH + '".</div>' +
+      '<div class="hint">Snapdoc never removes a backup file by itself. When you delete a document here, you are asked: its file moves into the subfolder "' + BAK_TRASH + '", or it is deleted for good.</div>' +
       '<button id="bakFolderBtn" class="btn">Choose another folder</button><button id="bakFileBtn" class="btn">Save one backup file</button>' + restoreBtns + note + off;
   } else {
     const line = bakState === 'busy' ? bakMsg + '…' : s.inFile + ' of ' + s.total + ' documents are in a backup file you saved';

@@ -1,9 +1,14 @@
 -- Snapdoc v1 encrypted cloud sync. Paste into the Supabase SQL Editor and Run. Safe to run twice.
--- Runs in Snapdoc's own Supabase project; every object carries the sd_ prefix (bucket "sd").
+-- Runs in the Supabase project Snapdoc shares with other apps; every object carries the sd_ prefix
+-- (bucket "sd"), so nothing here touches the other apps' tables.
 -- The app encrypts on the device. This database only ever holds ciphertext:
 --   sd_documents.meta   encrypted name, page count, size, creation date
 --   bucket sd           one encrypted PDF per document
 --   sd_keys             the document key, wrapped with the user's encryption password
+-- One table is different, and only filled when the user allows it in the app:
+--   sd_backup_keys      a copy of the key of the local backup files, so that the e-mail sign-in can
+--                       open them when the backup password is forgotten. The backup files themselves
+--                       are never in the cloud; the key alone opens nothing without them.
 
 create table if not exists public.sd_documents (
   id text not null,
@@ -46,6 +51,24 @@ create table if not exists public.sd_keys (
   wrapped text not null,
   created_at bigint not null
 );
+
+create table if not exists public.sd_backup_keys (
+  user_id uuid not null default auth.uid() references auth.users (id) on delete cascade,
+  kid text not null,
+  bk text not null,
+  created_at bigint not null,
+  primary key (user_id, kid)
+);
+
+alter table public.sd_backup_keys enable row level security;
+revoke all on public.sd_backup_keys from anon;
+grant select, insert, delete on public.sd_backup_keys to authenticated;
+drop policy if exists "sd bk select" on public.sd_backup_keys;
+drop policy if exists "sd bk insert" on public.sd_backup_keys;
+drop policy if exists "sd bk delete" on public.sd_backup_keys;
+create policy "sd bk select" on public.sd_backup_keys for select to authenticated using (user_id = auth.uid());
+create policy "sd bk insert" on public.sd_backup_keys for insert to authenticated with check (user_id = auth.uid());
+create policy "sd bk delete" on public.sd_backup_keys for delete to authenticated using (user_id = auth.uid());
 
 alter table public.sd_documents enable row level security;
 alter table public.sd_keys enable row level security;

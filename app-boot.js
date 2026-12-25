@@ -206,6 +206,7 @@ async function boot() {
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().then(ok => { storageAtRisk = !ok; renderInstallBox(); }).catch(() => {});
   else storageAtRisk = true;
   renderAll();
+  if (!tokens && !driveQp) offerBackup();                              // the backup is set up at the first start (a link that is being handled goes first)
   if (linkMsg) popup('Sign-in link', linkMsg, [{ label: 'OK', cls: 'primary' }]);
   if (driveMsgBoot) popup('Google Drive', driveMsgBoot, [{ label: 'OK', cls: 'primary' }]);
   else if (driveQp && drive) toast('Google Drive connected as ' + (drive.email || 'your account'));
@@ -219,7 +220,7 @@ async function boot() {
   }
 
   if (session) syncNow().then(() => { if (tokens && !linkMsg && (keyNeed === 'create' || keyNeed === 'enter')) openSheet(); });
-  scheduleDrive(driveQp ? 0 : 4000); scheduleFolder(4000); scheduleBackup(4000);
+  scheduleDrive(driveQp ? 0 : 4000); scheduleFolder(4000); scheduleBackup(4000); setTimeout(bakMailSync, 2500);
   setTimeout(resealAll, 3000); setTimeout(housekeeping, 8000);
   registerSW();
 }
@@ -264,5 +265,5 @@ setInterval(() => { if (passive) return; renderSyncLine(); syncNow(); }, 60000);
 window.snapdocDebug = { get docs() { return docs; }, get session() { return session; }, get keyNeed() { return keyNeed; }, get syncState() { return syncState + (syncMsg ? ': ' + syncMsg : ''); },
   get busy() { return syncing || qLen > 0 || persistQueued; }, get qLen() { return qLen; }, get passive() { return passive; }, get locked() { return locked; }, get updateReady() { return updateReady; },
   syncNow, syncRetry, getPdf, idb, pageGet, Vault, relock, resealAll, housekeeping, get drive() { return drive; }, get driveState() { return driveState; }, driveNow, drivePending, folderNow, folderPending, loadFolder, get lastShotSource() { return lastShotSource; }, get folderBusy() { return folderBusy; }, get folderState() { return folderState; }, onlyHere, renderOnlyLine,
-  bakNow, bakPending, bakPlan, loadBackup, bakBegin, bakDownload, get bakBusy() { return bakBusy; }, get bakState() { return bakState + (bakMsg ? ': ' + bakMsg : ''); }, get bakEnv() { return bakEnv; }, get bfolder() { return bfolder; } };
+  bakNow, bakPending, bakPlan, loadBackup, bakBegin, bakDownload, get bakBusy() { return bakBusy; }, get bakState() { return bakState + (bakMsg ? ': ' + bakMsg : ''); }, get bakEnv() { return bakEnv; }, get bfolder() { return bfolder; }, get bakMail() { return bakMail; }, get bakOff() { return bakOff; }, bakMailSync, offerBackup };
 boot().catch(e => fatal('Unexpected error: ' + errText(e)));

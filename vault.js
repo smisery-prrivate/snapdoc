@@ -354,6 +354,27 @@ const Vault = (() => {
     const back = await kv.get(BK_ID); return !back || (await reseal(back.box, 'sd|bk|local')) === null;
   }
   async function dropBackupKey() { BK = null; if (kv) await kv.del(BK_ID); }
+  // The backup key for the deposit with the e-mail sign-in: the owner chose that the sign-in may
+  // open the backup too. kid names the key (devices of one owner may hold different ones).
+  async function backupKeyDeposit() {
+    const r = await kv.get(BK_ID); if (!r) return null;
+    const raw = new Uint8Array(await openLocal(r.box, 'sd|bk|local'));
+    return { kid: b64url(new Uint8Array(await crypto.subtle.digest('SHA-256', raw)).subarray(0, 12)), bk: b64(raw) };
+  }
+  // Opens backup entries with a deposited key. keep(): this device takes it as its own backup key,
+  // under the envelope of the file it opened.
+  async function openBackupRaw(bk, env) {
+    const raw = unb64(bk); if (raw.length !== 32) throw new Error('The stored key is damaged.');
+    const key = await importAes(raw), kept = { salt: env.salt, iter: Math.min(5000000, Math.max(100000, +env.iter || 0)), wrapped: env.wrapped };
+    return { env: kept, open: (buf, aad) => openWith(key, buf, aad), keep: () => keepBackupKey(raw, kept) };
+  }
+  // A new password for the same backup key. Files written from now on carry the new envelope.
+  async function rewrapBackupKey(password) {
+    const r = await kv.get(BK_ID); if (!r) throw new Error('No backup key on this device.');
+    const raw = new Uint8Array(await openLocal(r.box, 'sd|bk|local')), salt = rand(16), k = await pbkdfKey(password, salt, PBKDF_ITER);
+    const env = { salt: b64(salt), iter: PBKDF_ITER, wrapped: b64(await sealWith(k, raw, 'sd|bk|env')) };
+    await keepBackupKey(raw, env); return env;
+  }
   const needB = () => { if (!BK) throw new Error('No backup key on this device.'); return BK; };
   function suggestPassword() {
     const abc = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789', out = []; let s = '';      // 31 symbols, about 99 bits, no modulo bias
@@ -375,7 +396,7 @@ const Vault = (() => {
     cseal: (data, aad) => sealWith(need(CK), data, aad), copen: (buf, aad) => openWith(need(CK), buf, aad),
     csealJson: async (obj, aad) => b64(await sealWith(need(CK), te.encode(JSON.stringify(obj)), aad)),
     copenJson: async (s, aad) => JSON.parse(td.decode(await openWith(need(CK), unb64(s), aad))),
-    hasBackupKey: () => !!BK, loadBackupKey, newBackupKey, openBackupEnv, resealBackupKey, dropBackupKey,
+    hasBackupKey: () => !!BK, loadBackupKey, newBackupKey, openBackupEnv, resealBackupKey, dropBackupKey, backupKeyDeposit, openBackupRaw, rewrapBackupKey,
     bseal: (data, aad) => sealWith(needB(), data, aad), bopen: (buf, aad) => openWith(needB(), buf, aad)
   };
 })();

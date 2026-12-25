@@ -3,7 +3,7 @@ if (self !== top) { try { document.documentElement.hidden = true; } catch (e) {}
 /* Snapdoc core: helpers, settings, encrypted storage, the document model, the processing
    queue, screens and the back button. The app is several plain script files that share one
    scope (no build step); index.html loads them in order. */
-const VERSION = 'v22';
+const VERSION = 'v23';
 const $ = id => document.getElementById(id);
 const IMG = self.SnapdocImaging;
 const CFG = self.APP_CONFIG || {};
@@ -323,6 +323,8 @@ async function refreshThumb(d) {
   renderHome();
 }
 const fileName = d => ((d.name || '').trim().replace(/[\\/:*?"<>|\u0000-\u001f]/g, '-') || dateStamp(d.created_at)) + '.pdf';
+// a PDF that is saved to the device or shared: "sp-" in front, so a search in the phone's file manager finds every Snapdoc file
+const outName = d => 'sp-' + fileName(d);
 // pages: the page list to remove (by default the document's own); callers that detached the list
 // before storing it hand it over here
 async function purgeDocData(d, pages) {

@@ -78,7 +78,7 @@ async function selAction(share) {
   try {
     const pdfs = await selectedPdfs();
     if (!pdfs.length) return;
-    const files = pdfs.map(p => new File([p.blob], fileName(p.d), { type: 'application/pdf' }));
+    const files = pdfs.map(p => new File([p.blob], outName(p.d), { type: 'application/pdf' }));
     if (share && navigator.canShare && navigator.canShare({ files })) {
       try { holdReloadUntil = Date.now() + 600000; await navigator.share({ files, title: files.length === 1 ? files[0].name : files.length + ' PDFs' }); markOut(pdfs.map(p => p.d)); setSelectMode(false); }
       catch (e) { const n = e && e.name; if (n !== 'AbortError' && n !== 'InvalidStateError') toast(n === 'NotAllowedError' ? 'Tap Share again to open the share sheet.' : 'Sharing failed: ' + errText(e)); }
@@ -393,7 +393,7 @@ function downloadBlob(blob, name) {
 }
 async function savePdfLocal(d) {
   if (!hasContent(d)) { toast(STILL_DOWNLOADING); return; }
-  try { downloadBlob(await getPdf(d), fileName(d)); markOut([d]); toast('Saved: ' + fileName(d)); } catch (e) { toast('Could not build the PDF: ' + errText(e)); }
+  try { downloadBlob(await getPdf(d), outName(d)); markOut([d]); toast('Saved: ' + outName(d)); } catch (e) { toast('Could not build the PDF: ' + errText(e)); }
 }
 let pdfBuilding = false;
 async function sharePdf(d) {
@@ -403,18 +403,18 @@ async function sharePdf(d) {
   let blob; pdfBuilding = true; busy(true); $('shareBtn').disabled = true;
   try { blob = await getPdf(d); } catch (e) { toast('Could not build the PDF: ' + errText(e)); return; }
   finally { pdfBuilding = false; busy(false); if (curDoc) renderDoc(); }
-  const file = new File([blob], fileName(d), { type: 'application/pdf' });
+  const file = new File([blob], outName(d), { type: 'application/pdf' });
   if (navigator.canShare && navigator.canShare({ files: [file] })) {
-    try { holdReloadUntil = Date.now() + 600000; await navigator.share({ files: [file], title: d.name.trim() || fileName(d) }); markOut([d]); }
+    try { holdReloadUntil = Date.now() + 600000; await navigator.share({ files: [file], title: d.name.trim() || outName(d) }); markOut([d]); }
     catch (e) {
       const n = e && e.name;
       if (n === 'NotAllowedError') {               // building took longer than the tap stays valid: one more tap shares at once
-        popup('Your PDF is ready', fileName(d), [{ label: 'Share', cls: 'primary', fn: () => sharePdf(d) }, { label: 'Save to this device', fn: () => savePdfLocal(d) }, { label: 'Cancel', cls: 'quiet' }]);
+        popup('Your PDF is ready', outName(d), [{ label: 'Share', cls: 'primary', fn: () => sharePdf(d) }, { label: 'Save to this device', fn: () => savePdfLocal(d) }, { label: 'Cancel', cls: 'quiet' }]);
       } else if (n !== 'AbortError' && n !== 'InvalidStateError') toast('Sharing failed: ' + errText(e));   // never falls through to an unasked download
     } finally { holdReloadUntil = 0; }
     return;
   }
-  downloadBlob(blob, fileName(d)); markOut([d]); toast('Saved: ' + fileName(d));       // browsers without a share sheet (desktop)
+  downloadBlob(blob, outName(d)); markOut([d]); toast('Saved: ' + outName(d));       // browsers without a share sheet (desktop)
 }
 $('shareBtn').addEventListener('click', () => { if (curDoc) { commitName(); sharePdf(curDoc); } });
 

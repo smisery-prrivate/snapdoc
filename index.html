@@ -171,6 +171,13 @@
   #setup { z-index: 41; overflow-y: auto; justify-content: flex-start; padding-top: max(env(safe-area-inset-top), 40px); }
   #setup .btn.second { background: var(--card); color: var(--ink); border: 1px solid var(--line); }
   #setupHint { color: var(--danger); font-size: 14px; min-height: 18px; max-width: 320px; }
+  /* the backup set-up at the first start: a full page in the look of the menu, under popups and the lock */
+  #bsetup { position: fixed; inset: 0; z-index: 25; background: var(--bg); overflow-y: auto; display: flex; justify-content: center; align-items: flex-start; }
+  #bsetup .panel { max-height: none; overflow: visible; border-radius: 0; padding-top: max(env(safe-area-inset-top), 28px); }
+  #bsetup .bhead { font-size: 22px; font-weight: 700; margin-bottom: 10px; }
+  .panel .tick { display: flex; gap: 10px; align-items: flex-start; font-size: 15px; line-height: 1.4; margin: 6px 0 10px; }
+  .panel .tick input { width: 22px; height: 22px; flex: none; margin-top: 1px; }
+  .panel .btn:disabled { opacity: .45; }
   #setupPinForm { width: 100%; max-width: 320px; display: flex; flex-direction: column; gap: 10px; }
 
   .okbtn { height: 40px; padding: 0 18px; border: none; border-radius: 20px; background: var(--accent); color: #fff; font-size: 15px; font-weight: 700; flex: none; }
@@ -318,6 +325,15 @@
   </div>
   <div id="setupHint"></div>
   <button id="setupSkip" class="quiet">Not now (asked again next time)</button>
+</div>
+<div id="bsetup" hidden>
+  <div class="panel">
+    <div class="bhead">Back up your scans</div>
+    <p>Your scans live in the storage of this browser, and a browser can lose it. The backup keeps an encrypted copy of every document outside the browser.</p>
+    <div id="bsetupBox"></div>
+    <label class="tick"><input type="checkbox" id="bsetupNo"><span>I want to use Snapdoc without a backup</span></label>
+    <button id="bsetupSkip" class="btn quiet" disabled>Continue without a backup</button>
+  </div>
 </div>
 <div id="away" hidden>
   <div class="logo">⧉</div>
